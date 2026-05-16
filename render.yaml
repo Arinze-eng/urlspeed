@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: natproxy-signaling
+    runtime: go
+    rootDir: signaling-server
+    plan: free
+    buildCommand: go build -o signaling-server .
+    startCommand: ./signaling-server -addr 0.0.0.0:$PORT -relay ""
+    healthCheckPath: /health
+    autoDeploy: true

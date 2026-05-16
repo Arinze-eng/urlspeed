@@ -1,0 +1,84 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: "1.25.6"
+  NDK_VERSION: "27.2.12479018"
+
+jobs:
+  build-android-apks:
+    runs-on: ubuntu-latest
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=2G"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          gomobile init
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Android NDK
+        run: |
+          yes | sdkmanager --install "ndk;${{ env.NDK_VERSION }}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${{ env.NDK_VERSION }}" >> "$GITHUB_ENV"
+
+      - name: Build golib.aar
+        run: |
+          cd golib
+          gomobile bind -v \
+            -ldflags="-checklinkname=0" \
+            -target="android/arm64,android/arm,android/amd64" \
+            -androidapi=24 \
+            -o ../android/app/libs/golib.aar ./
+
+      - name: Build split APKs
+        run: flutter build apk --split-per-abi
+
+      - name: List APK sizes
+        run: |
+          echo "=== APK Sizes ==="
+          for apk in build/app/outputs/flutter-apk/*.apk; do
+            SIZE=$(stat -c%s "$apk")
+            MB=$((SIZE / 1048576))
+            echo "$apk: ${MB}MB"
+          done
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: build/app/outputs/flutter-apk/*.apk
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v1.0.0-build-${{ github.run_number }}"
+          name: "NATProxy Android Build #${{ github.run_number }}"
+          files: build/app/outputs/flutter-apk/*.apk
